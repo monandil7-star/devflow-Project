@@ -3,8 +3,5 @@ dist/
 .env
 .env.*
 !.env.example
-reports/*.json
-reports/*.md
-reports/*.html
 !reports/.gitkeep
 *.log
