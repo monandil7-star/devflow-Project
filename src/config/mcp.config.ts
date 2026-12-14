@@ -1,7 +1,7 @@
 
 import type { Options } from '@anthropic-ai/claude-agent-sdk';
 
-/** MCP server configuration. Tokens are read only from environment variables. */
+
 export function createMcpServers(): NonNullable<Options['mcpServers']> {
   const githubToken = process.env.GITHUB_TOKEN;
 
@@ -10,7 +10,7 @@ export function createMcpServers(): NonNullable<Options['mcpServers']> {
   }
 
   return {
-    // GitHub MCP Server
+    
     github: {
       type: 'stdio',
       command: 'npx',
@@ -24,7 +24,7 @@ export function createMcpServers(): NonNullable<Options['mcpServers']> {
     eslint: {
       type: 'stdio',
       command: 'npx',
-      args: ['-y', '@eslint/mcp'],
+      args: ['@eslint/mcp'],
     },
-  };
+   } as NonNullable<Options['mcpServers']>;
 }

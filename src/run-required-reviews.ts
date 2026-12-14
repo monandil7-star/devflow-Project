@@ -1,12 +1,15 @@
+
 import 'dotenv/config';
 import { z } from 'zod';
 import { ReviewOrchestrator } from './orchestrator.js';
 import { ReportGenerator } from './report-generator.js';
 import { ErrorCodes, ReviewError } from './utils/error-handler.js';
 
-const requiredEnv = z.object({
-  ANTHROPIC_API_KEY: z.string().min(1),
-  GITHUB_TOKEN: z.string().min(1),
+const envSchema = z.object({
+  ANTHROPIC_API_KEY: z.string().optional(),
+  ANTHROPIC_BASE_URL: z.string().optional(),
+  ANTHROPIC_MODEL: z.string().optional(),
+  GITHUB_TOKEN: z.string().optional(),
   OUTPUT_DIR: z.string().optional(),
 });
 
@@ -17,35 +20,66 @@ const requiredPullRequests = [
 ] as const;
 
 async function main(): Promise<void> {
-  const env = requiredEnv.safeParse(process.env);
+  const env = envSchema.safeParse(process.env);
+
   if (!env.success) {
     throw new ReviewError(
       ErrorCodes.CONFIGURATION,
-      `Set ANTHROPIC_API_KEY and GITHUB_TOKEN in .env. ${env.error.issues.map(i => i.message).join('; ')}`,
+      `Invalid environment configuration: ${env.error.issues
+        .map(issue => issue.message)
+        .join('; ')}`,
+    );
+  }
+
+  const missingVariables = [
+    !env.data.ANTHROPIC_API_KEY?.trim() && 'ANTHROPIC_API_KEY',
+    !env.data.GITHUB_TOKEN?.trim() && 'GITHUB_TOKEN',
+  ].filter(Boolean);
+
+  if (missingVariables.length > 0) {
+    throw new ReviewError(
+      ErrorCodes.CONFIGURATION,
+      `Missing environment variables: ${missingVariables.join(', ')}. Check your .env file.`,
     );
   }
 
   const orchestrator = new ReviewOrchestrator();
-  const generator = new ReportGenerator(env.data.OUTPUT_DIR || 'reports');
+  const generator = new ReportGenerator(
+    env.data.OUTPUT_DIR?.trim() || 'reports',
+  );
+
   const generated: string[] = [];
 
-  // Sequential execution avoids exceeding the provider's request limits.
+  // Run reviews sequentially to reduce concurrent API requests.
   for (const target of requiredPullRequests) {
-    console.log(`Reviewing ${target.owner}/${target.repo}#${target.number}...`);
+    console.log(
+      `\nReviewing ${target.owner}/${target.repo}#${target.number}...`,
+    );
+
     const report = await orchestrator.reviewPullRequest(target);
+
     const files = await generator.generate(report);
+
     generated.push(...files);
-    console.log(`  Completed with score ${report.overallScore}/100.`);
+
+    console.log(
+      `Completed PR #${target.number} with score ${report.overallScore}/100.`,
+    );
+
+    files.forEach(file => console.log(`  Generated: ${file}`));
   }
 
-  console.log(`\nGenerated ${generated.length} report files:`);
-  generated.forEach(file => console.log(`  ${file}`));
+  console.log(`\nGenerated ${generated.length} report files in total.`);
 }
 
 main().catch(error => {
-  const message = error instanceof ReviewError
-    ? `[${error.code}] ${error.message}`
-    : error instanceof Error ? error.message : String(error);
+  const message =
+    error instanceof ReviewError
+      ? `[${error.code}] ${error.message}`
+      : error instanceof Error
+        ? error.message
+        : String(error);
+
   console.error(`Required PR reviews failed: ${message}`);
   process.exitCode = 1;
 });
